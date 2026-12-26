@@ -1,5 +1,10 @@
 # EKG ETL Pipeline
 
+The SQL registry selects the `semantic-model` tag and accepts the legacy
+`knowledge-graph` tag for historical snapshots. PostgreSQL array overlap
+matches a row once even when both tags are present. Deploy the updated
+`queries.ini` before changing the rules that generate metadata.
+
 Enterprise Knowledge Graph ETL pipeline — incremental, multi-target, multi-cloud.
 
 Extracts business data from relational source databases, transforms it into a
