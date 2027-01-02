@@ -1,4 +1,4 @@
-# EKG ETL Pipeline
+# Flow.BI Graph Loader
 
 Enterprise Knowledge Graph ETL pipeline — incremental, multi-target, multi-cloud.
 
@@ -58,7 +58,7 @@ database.
 
 ## Overview
 
-The EKG ETL pipeline is a Python-based, metadata-driven loader that:
+Flow.BI Graph Loader is a Python-based, metadata-driven loader that:
 
 - Reads mapping configuration from a **read-only meta PostgreSQL database**
 - Reads and writes operational state (watermarks, row hashes, audit logs) to a **separate run PostgreSQL database**
@@ -74,7 +74,7 @@ The EKG ETL pipeline is a Python-based, metadata-driven loader that:
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                        ekg_etl.py                               │
+│                        graph_loader.py                          │
 │                   EKGETLPipeline                                │
 │                                                                 │
 │  MetaRepository ──► meta DB (read-only PostgreSQL)              │
@@ -113,8 +113,9 @@ Python.
 ## File Layout
 
 ```
-ekg_etl/
-├── ekg_etl.py                  # Pipeline orchestrator — the only file you run
+graph-loader/
+├── graph_loader.py             # Preferred command
+├── ekg_etl.py                  # Implementation and compatible legacy command
 ├── queries.ini                 # All SQL statements (CTE fragments + queries)
 ├── requirements.txt            # Python dependencies
 ├── credentials.ini.example     # Template for INI-file credential store
@@ -160,10 +161,20 @@ ekg_etl/
 
 ## Installation
 
-```bash
-# Clone or copy the ekg_etl/ directory to your host
+### Upgrading from flowbi/ekg
 
-cd ekg_etl
+Update your checkout with `git remote set-url origin https://github.com/flowbi/graph-loader.git`.
+Use `python graph_loader.py` for new jobs. Existing calls to `python ekg_etl.py` still work.
+For environment settings, replace the leading `EKG_` with `GRAPH_LOADER_`.
+For example, `GRAPH_LOADER_GRAPH_TARGET` takes precedence over `EKG_GRAPH_TARGET`.
+Keep your existing database schema, secret references and graph IDs. The Python logger
+is now `graph_loader`. Existing log group and stream defaults are preserved.
+If you also use Document Loader, set its `--graph-loader-path` to this checkout.
+
+```bash
+# Clone or copy the graph-loader/ directory to your host
+
+cd graph-loader
 
 # Install all dependencies
 pip install -r requirements.txt
@@ -240,9 +251,9 @@ Environment variables are always the final fallback.
 Configure the chain via:
 
 ```bash
-export EKG_SECRET_PROVIDERS="aws,vault,ini,env"   # recommended for production
-export EKG_SECRET_PROVIDERS="ini,env"             # local development
-export EKG_SECRET_PROVIDERS="env"                 # CI / container environments
+export GRAPH_LOADER_SECRET_PROVIDERS="aws,vault,ini,env"   # recommended for production
+export GRAPH_LOADER_SECRET_PROVIDERS="ini,env"             # local development
+export GRAPH_LOADER_SECRET_PROVIDERS="env"                 # CI / container environments
 ```
 
 | Provider | Name  | Description |
@@ -294,7 +305,7 @@ endpoint = bolt://neo4j.internal:7687
 
 File path resolution (first existing file wins):
 
-1. `EKG_CREDENTIALS_FILE` environment variable
+1. `GRAPH_LOADER_CREDENTIALS_FILE` environment variable
 2. `./credentials.ini` (current working directory)
 3. `~/.ekg/credentials.ini` (user home directory)
 
@@ -304,9 +315,9 @@ and prints the exact `chmod 600` command to fix it.
 ### Graph Target
 
 ```bash
-export EKG_GRAPH_TARGET="neo4j"            # neptune | neo4j | cosmos | spanner
-export EKG_TARGET_SECRET_REF="prod/ekg-target"
-export EKG_TARGET_ENDPOINT="bolt://neo4j.internal:7687"
+export GRAPH_LOADER_GRAPH_TARGET="neo4j"            # neptune | neo4j | cosmos | spanner
+export GRAPH_LOADER_TARGET_SECRET_REF="prod/ekg-target"
+export GRAPH_LOADER_TARGET_ENDPOINT="bolt://neo4j.internal:7687"
 ```
 
 Target-specific options are documented in each `graph/*.py` file and
@@ -315,9 +326,9 @@ the [Graph Targets](#graph-targets) section below.
 ### Logging Targets
 
 ```bash
-export EKG_LOG_TARGETS="console,cloudwatch"    # comma-separated
-export EKG_LOG_GROUP="/ekg-etl"
-export EKG_LOG_STREAM="run-20240101"
+export GRAPH_LOADER_LOG_TARGETS="console,cloudwatch"    # comma-separated
+export GRAPH_LOADER_LOG_GROUP="/ekg-etl"
+export GRAPH_LOADER_LOG_STREAM="run-20240101"
 ```
 
 Console is always added when no cloud handler installs successfully.
@@ -466,7 +477,7 @@ bulk-load mechanism, then resets all watermarks and row hashes so the
 next incremental run starts from a clean baseline.
 
 ```bash
-python ekg_etl.py --mode full
+python graph_loader.py --mode full
 ```
 
 Load order:
@@ -480,7 +491,7 @@ Detects changed rows since the last run and applies only the delta
 to the graph. This is the normal scheduled operation.
 
 ```bash
-python ekg_etl.py --mode incremental
+python graph_loader.py --mode incremental
 ```
 
 Nodes are always processed before edges (enforced by `load_order`).
@@ -581,12 +592,12 @@ Recommended values:
 ### AWS Neptune
 
 ```bash
-export EKG_GRAPH_TARGET="neptune"
-export EKG_TARGET_ENDPOINT="https://my-cluster.cluster-xxxx.eu-central-1.neptune.amazonaws.com:8182"
-export EKG_TARGET_S3_STAGING="s3://my-bucket/ekg-bulk"
-export EKG_TARGET_IAM_ROLE="arn:aws:iam::123456789012:role/NeptuneLoadFromS3"
-export EKG_TARGET_CONCURRENCY="2"           # 1=LOW 2=MEDIUM 4=HIGH 8=OVERSUBSCRIBE
-export EKG_TARGET_FAIL_ON_ERROR="false"
+export GRAPH_LOADER_GRAPH_TARGET="neptune"
+export GRAPH_LOADER_TARGET_ENDPOINT="https://my-cluster.cluster-xxxx.eu-central-1.neptune.amazonaws.com:8182"
+export GRAPH_LOADER_TARGET_S3_STAGING="s3://my-bucket/ekg-bulk"
+export GRAPH_LOADER_TARGET_IAM_ROLE="arn:aws:iam::123456789012:role/NeptuneLoadFromS3"
+export GRAPH_LOADER_TARGET_CONCURRENCY="2"           # 1=LOW 2=MEDIUM 4=HIGH 8=OVERSUBSCRIBE
+export GRAPH_LOADER_TARGET_FAIL_ON_ERROR="false"
 ```
 
 - **Incremental**: Gremlin HTTP (`/gremlin`) with `coalesce(unfold, addV/addE)` upsert pattern
@@ -597,10 +608,10 @@ Dependencies: `pip install boto3 requests`
 ### Neo4j
 
 ```bash
-export EKG_GRAPH_TARGET="neo4j"
-export EKG_TARGET_ENDPOINT="bolt://neo4j.internal:7687"
-export EKG_TARGET_DATABASE="neo4j"
-export EKG_TARGET_BULK_BATCH="500"
+export GRAPH_LOADER_GRAPH_TARGET="neo4j"
+export GRAPH_LOADER_TARGET_ENDPOINT="bolt://neo4j.internal:7687"
+export GRAPH_LOADER_TARGET_DATABASE="neo4j"
+export GRAPH_LOADER_TARGET_BULK_BATCH="500"
 ```
 
 - **Incremental**: Bolt driver with `MERGE … SET` Cypher
@@ -612,10 +623,10 @@ Dependencies: `pip install neo4j`
 ### Azure Cosmos DB
 
 ```bash
-export EKG_GRAPH_TARGET="cosmos"
-export EKG_TARGET_ENDPOINT="wss://my-account.gremlin.cosmos.azure.com:443/"
+export GRAPH_LOADER_GRAPH_TARGET="cosmos"
+export GRAPH_LOADER_TARGET_ENDPOINT="wss://my-account.gremlin.cosmos.azure.com:443/"
 # username = /dbs/<database>/colls/<graph>  — set in credentials.ini or secrets
-export EKG_TARGET_BULK_BATCH="100"
+export GRAPH_LOADER_TARGET_BULK_BATCH="100"
 ```
 
 - **Incremental**: Gremlin WebSocket via `gremlinpython`
@@ -627,13 +638,13 @@ Dependencies: `pip install gremlinpython`
 ### Google Spanner Graph
 
 ```bash
-export EKG_GRAPH_TARGET="spanner"
+export GRAPH_LOADER_GRAPH_TARGET="spanner"
 export GCP_PROJECT="my-gcp-project"
-export EKG_TARGET_INSTANCE="my-spanner-instance"
-export EKG_TARGET_DATABASE="my-spanner-database"
-export EKG_TARGET_NODE_TABLE="EKGNode"      # default
-export EKG_TARGET_EDGE_TABLE="EKGEdge"      # default
-export EKG_TARGET_BULK_BATCH="1000"
+export GRAPH_LOADER_TARGET_INSTANCE="my-spanner-instance"
+export GRAPH_LOADER_TARGET_DATABASE="my-spanner-database"
+export GRAPH_LOADER_TARGET_NODE_TABLE="EKGNode"      # default
+export GRAPH_LOADER_TARGET_EDGE_TABLE="EKGEdge"      # default
+export GRAPH_LOADER_TARGET_BULK_BATCH="1000"
 ```
 
 Spanner tables must exist with at minimum:
@@ -675,7 +686,7 @@ Dependencies: `pip install google-cloud-spanner`
 | INI file | `ini` | stdlib only | File permissions |
 | Environment variables | `env` | stdlib only | OS environment |
 
-Providers are tried in the order listed in `EKG_SECRET_PROVIDERS`.
+Providers are tried in the order listed in `GRAPH_LOADER_SECRET_PROVIDERS`.
 `env` is always appended at the end if not explicitly listed.
 
 Each provider expects credentials as a JSON dict with at minimum
@@ -694,9 +705,9 @@ Each provider expects credentials as a JSON dict with at minimum
 | Google Cloud Logging | `google` | `google-cloud-logging` |
 
 ```bash
-export EKG_LOG_TARGETS="console,cloudwatch"
-export EKG_LOG_GROUP="/ekg-etl"
-export EKG_LOG_STREAM="run-20240101T120000"
+export GRAPH_LOADER_LOG_TARGETS="console,cloudwatch"
+export GRAPH_LOADER_LOG_GROUP="/ekg-etl"
+export GRAPH_LOADER_LOG_STREAM="run-20240101T120000"
 export AWS_REGION="eu-central-1"
 
 # Azure Monitor
@@ -776,11 +787,11 @@ validated (UUIDs against a regex) before substitution. Data values
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `EKG_GRAPH_TARGET` | `neptune` | Graph target: `neptune`, `neo4j`, `cosmos`, `spanner` |
-| `EKG_SECRET_PROVIDERS` | `aws,env` | Ordered comma-separated list of secret providers |
-| `EKG_LOG_TARGETS` | `console` | Ordered comma-separated list of log targets |
-| `EKG_BATCH_SIZE` | `50` | Graph write batch size (incremental mode) |
-| `EKG_CREDENTIALS_FILE` | _(search path)_ | Explicit path to `credentials.ini` |
+| `GRAPH_LOADER_GRAPH_TARGET` | `neptune` | Graph target: `neptune`, `neo4j`, `cosmos`, `spanner` |
+| `GRAPH_LOADER_SECRET_PROVIDERS` | `aws,env` | Ordered comma-separated list of secret providers |
+| `GRAPH_LOADER_LOG_TARGETS` | `console` | Ordered comma-separated list of log targets |
+| `GRAPH_LOADER_BATCH_SIZE` | `50` | Graph write batch size (incremental mode) |
+| `GRAPH_LOADER_CREDENTIALS_FILE` | _(search path)_ | Explicit path to `credentials.ini` |
 
 ### Meta Database
 
@@ -806,27 +817,27 @@ validated (UUIDs against a regex) before substitution. Data values
 
 | Variable | Description |
 |----------|-------------|
-| `EKG_TARGET_ENDPOINT` | Graph DB endpoint URL or Bolt URI |
-| `EKG_TARGET_SECRET_REF` | Credential ref for graph target |
-| `EKG_TARGET_DATABASE` | Graph database / keyspace name |
-| `EKG_TARGET_BULK_BATCH` | Rows per bulk transaction batch |
+| `GRAPH_LOADER_TARGET_ENDPOINT` | Graph DB endpoint URL or Bolt URI |
+| `GRAPH_LOADER_TARGET_SECRET_REF` | Credential ref for graph target |
+| `GRAPH_LOADER_TARGET_DATABASE` | Graph database / keyspace name |
+| `GRAPH_LOADER_TARGET_BULK_BATCH` | Rows per bulk transaction batch |
 
 ### Graph Target (Neptune-specific)
 
 | Variable | Description |
 |----------|-------------|
-| `EKG_TARGET_S3_STAGING` | S3 URI prefix for CSV staging |
-| `EKG_TARGET_IAM_ROLE` | IAM role ARN for Neptune S3 access |
-| `EKG_TARGET_CONCURRENCY` | Loader parallelism 1–8 (default 2) |
-| `EKG_TARGET_FAIL_ON_ERROR` | Neptune failOnError flag |
+| `GRAPH_LOADER_TARGET_S3_STAGING` | S3 URI prefix for CSV staging |
+| `GRAPH_LOADER_TARGET_IAM_ROLE` | IAM role ARN for Neptune S3 access |
+| `GRAPH_LOADER_TARGET_CONCURRENCY` | Loader parallelism 1–8 (default 2) |
+| `GRAPH_LOADER_TARGET_FAIL_ON_ERROR` | Neptune failOnError flag |
 
 ### Graph Target (Spanner-specific)
 
 | Variable | Description |
 |----------|-------------|
-| `EKG_TARGET_INSTANCE` | Spanner instance ID |
-| `EKG_TARGET_NODE_TABLE` | Spanner node table name (default `EKGNode`) |
-| `EKG_TARGET_EDGE_TABLE` | Spanner edge table name (default `EKGEdge`) |
+| `GRAPH_LOADER_TARGET_INSTANCE` | Spanner instance ID |
+| `GRAPH_LOADER_TARGET_NODE_TABLE` | Spanner node table name (default `EKGNode`) |
+| `GRAPH_LOADER_TARGET_EDGE_TABLE` | Spanner edge table name (default `EKGEdge`) |
 
 ### Secret Providers
 
@@ -844,8 +855,8 @@ validated (UUIDs against a regex) before substitution. Data values
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `EKG_LOG_GROUP` | `/ekg-etl` | CloudWatch log group name |
-| `EKG_LOG_STREAM` | `ekg-etl` | CloudWatch log stream name |
+| `GRAPH_LOADER_LOG_GROUP` | `/ekg-etl` | CloudWatch log group name |
+| `GRAPH_LOADER_LOG_STREAM` | `ekg-etl` | CloudWatch log stream name |
 | `AZURE_MONITOR_CONNECTION_STRING` | | App Insights connection string |
 
 ---
@@ -886,7 +897,7 @@ _REGISTRY = {
 }
 ```
 
-3. Set `EKG_GRAPH_TARGET=mytarget` — no other changes needed.
+3. Set `GRAPH_LOADER_GRAPH_TARGET=mytarget` — no other changes needed.
 
 ---
 
@@ -914,7 +925,7 @@ _MAP = {
 }
 ```
 
-3. Add `myprovider` to `EKG_SECRET_PROVIDERS`.
+3. Add `myprovider` to `GRAPH_LOADER_SECRET_PROVIDERS`.
 
 ---
 
@@ -944,13 +955,13 @@ _MAP = {
 
 ### `RuntimeError: No secrets provider could resolve ref 'prod/meta-db'`
 
-- Check `EKG_SECRET_PROVIDERS` includes `ini` if you are using a credentials file
+- Check `GRAPH_LOADER_SECRET_PROVIDERS` includes `ini` if you are using a credentials file
 - Verify the section name in `credentials.ini` exactly matches the ref (e.g. `[prod/meta-db]`)
 - Run the diagnostic: `python3 -c "from secrets.ini_file import IniSecretsProvider; from pathlib import Path; print(IniSecretsProvider(Path('credentials.ini')).resolve('prod/meta-db'))"`
 
 ### `SyntaxError` or import errors on startup
 
-- Ensure you are running from the `ekg_etl/` directory: `cd ekg_etl && python ekg_etl.py`
+- Ensure you are running from the `graph-loader/` directory: `cd graph-loader && python graph_loader.py`
 - Check Python version: `python3 --version` (3.9+ required)
 
 ### `RuntimeError: No active control_sdts row found`
@@ -965,11 +976,11 @@ _MAP = {
 
 ### Graph writes failing silently (incremental mode)
 
-- Enable debug logging: `python ekg_etl.py --mode incremental --debug`
+- Enable debug logging: `python graph_loader.py --mode incremental --debug`
 - Check that `load_order` on node mappings is lower than on edge mappings — edges require their endpoint nodes to exist first
 
 ### Full load stuck polling
 
 - Neptune only: check the loader job status directly via the Neptune console or:
   `curl https://<endpoint>:8182/loader/<job_id>`
-- Increase `EKG_TARGET_FAIL_ON_ERROR=true` to surface individual row errors
+- Increase `GRAPH_LOADER_TARGET_FAIL_ON_ERROR=true` to surface individual row errors
