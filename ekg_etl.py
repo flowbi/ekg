@@ -1,12 +1,12 @@
 """
-ekg_etl.py  –  Enterprise Knowledge Graph ETL pipeline  (v5)
+graph_loader.py  –  Enterprise Knowledge Graph ETL pipeline  (v5)
 =============================================================
 Graph-neutral incremental ETL: relational source databases → any supported
 EKG graph target (AWS Neptune, Neo4j, Azure Cosmos DB, Google Spanner Graph).
 
 Module layout
 ─────────────
-  ekg_etl.py          This file – pipeline orchestrator only.
+  ekg_etl.py             This file – pipeline orchestrator only.
   queries.ini         All SQL statements (external, editable without code changes).
   graph/              Graph target abstraction layer.
     base.py             GraphTarget ABC + BulkRecord + GraphTargetConfig
@@ -29,21 +29,21 @@ Module layout
 
 Secrets chain
 ─────────────
-  Set EKG_SECRET_PROVIDERS to a comma-separated list of providers in
+  Set GRAPH_LOADER_SECRET_PROVIDERS to a comma-separated list of providers in
   priority order (e.g. "aws,env" or "vault,azure,env").
   Supported: aws, azure, google, vault, env
   'env' is always appended as the final fallback.
 
 Logging targets
 ───────────────
-  Set EKG_LOG_TARGETS to a comma-separated list (e.g. "console,cloudwatch").
+  Set GRAPH_LOADER_LOG_TARGETS to a comma-separated list (e.g. "console,cloudwatch").
   Supported: console, cloudwatch, azure, google
   Console is always added when no cloud handler installs successfully.
 
 Graph target
 ────────────
-  Set EKG_GRAPH_TARGET to one of: neptune, neo4j, cosmos, spanner, gml, graphml.
-  Target-specific options are read from env vars prefixed EKG_TARGET_*.
+  Set GRAPH_LOADER_GRAPH_TARGET to one of: neptune, neo4j, cosmos, spanner, gml, graphml.
+  Target-specific options are read from env vars prefixed GRAPH_LOADER_TARGET_*.
 
 Run modes
 ─────────
@@ -52,8 +52,8 @@ Run modes
 
 CLI
 ───
-  python ekg_etl.py --mode incremental
-  python ekg_etl.py --mode full --debug
+  python graph_loader.py --mode incremental
+  python graph_loader.py --mode full --debug
 """
 
 from __future__ import annotations
@@ -65,6 +65,12 @@ import io
 import json
 import logging
 import os
+
+# Normalize before importing adapters that read settings at module load.
+for _key, _value in list(os.environ.items()):
+    if _key.startswith("GRAPH_LOADER_"):
+        os.environ["EKG_" + _key[len("GRAPH_LOADER_"):]] = _value
+
 import glob
 import re
 import sys
@@ -99,7 +105,7 @@ _UUID_RE = re.compile(
 
 EKG_BATCH_SIZE = int(os.environ.get("EKG_BATCH_SIZE", "50"))
 
-log = logging.getLogger("ekg_etl")
+log = logging.getLogger("graph_loader")
 
 
 def _utcnow() -> datetime:
@@ -1545,7 +1551,7 @@ class EKGETLPipeline:
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="EKG ETL pipeline  (v5)")
+    parser = argparse.ArgumentParser(description="Flow.BI Graph Loader (v5)")
     parser.add_argument("--mode",       choices=["full", "incremental"], default="incremental")
     parser.add_argument("--no-console", dest="console",    action="store_false", default=True)
     parser.add_argument("--debug",      dest="debug",      action="store_true",  default=False)
@@ -1564,7 +1570,7 @@ if __name__ == "__main__":
         project    = os.environ.get("GCP_PROJECT",    ""),
         azure_connection_string = os.environ.get("AZURE_MONITOR_CONNECTION_STRING", ""),
     )
-    log = logging.getLogger("ekg_etl")
+    log = logging.getLogger("graph_loader")
 
     # ------------------------------------------------------------------
     # 2. Secrets chain
